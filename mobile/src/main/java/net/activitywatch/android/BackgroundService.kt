@@ -36,6 +36,7 @@ class BackgroundService : Service() {
         // Sent by SyncSettingsActivity when the user toggles sync on/off so the
         // running scheduler reflects the new setting immediately without a restart.
         const val ACTION_SYNC_ENABLED_CHANGED = "net.activitywatch.android.SYNC_ENABLED_CHANGED"
+        const val ACTION_PUSH_SYNC_NOW = "net.activitywatch.android.PUSH_SYNC_NOW"
         const val EXTRA_START_ORIGIN = "net.activitywatch.android.extra.START_ORIGIN"
         const val START_ORIGIN_ACTIVITY = "activity"
         const val START_ORIGIN_BOOT = "boot"
@@ -50,6 +51,8 @@ class BackgroundService : Service() {
 
 
     private lateinit var syncScheduler: SyncScheduler
+    private var tailscaleApiServer: net.activitywatch.android.tailscale.TailscaleApiServer? = null
+    private var powerStateWatcher: net.activitywatch.android.watcher.PowerStateWatcher? = null
     // RustInterface construction loads libaw_server.so and calls the JNI initialize,
     // which can take seconds; doing it in onCreate blocked the main thread (the class of
     // hang fixed for the watchers in #262). Every use is already on an IO coroutine.
@@ -117,6 +120,21 @@ class BackgroundService : Service() {
         // the toggle re-creates the service with this action as its first command — in that
         // case isFullyStarted is false and we fall through to run the complete startup path
         // (server start, event parsing, notify scheduling) before honouring the toggle.
+        if (intent?.action == ACTION_PUSH_SYNC_NOW) {
+            CoroutineScope(Dispatchers.IO).launch {
+                val (ok, msg) = net.activitywatch.android.tailscale.MacPushSyncWorker.pushNow(applicationContext)
+                Log.i(TAG, "Manual push sync result: ok=$ok msg=$msg")
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    android.widget.Toast.makeText(
+                        applicationContext,
+                        if (ok) "AW Sync OK (Windows PC)" else "AW Sync Hata: PC/Wi-Fi kontrol et",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+            if (isFullyStarted) return BACKGROUND_SERVICE_RESTART_MODE
+        }
+
         if (intent?.action == ACTION_SYNC_ENABLED_CHANGED && isFullyStarted) {
             val enabled = AWPreferences(this).isSyncEnabled()
             Log.i(TAG, "Sync enabled changed to $enabled; ${if (enabled) "starting" else "stopping"} scheduler")
@@ -207,6 +225,36 @@ class BackgroundService : Service() {
 
         // Schedule activity-time notifications (aw-notify)
         scheduleNotifyChecks()
+
+        // Start LAN + Tailscale token-protected API server (port 5605)
+        if (tailscaleApiServer == null) {
+            tailscaleApiServer = net.activitywatch.android.tailscale.TailscaleApiServer(applicationContext).also {
+                it.start()
+            }
+        }
+
+        // Register power/charging/screen + notification-pickup telemetry watcher
+        if (powerStateWatcher == null) {
+            val watcher = net.activitywatch.android.watcher.PowerStateWatcher(applicationContext) {
+                awaitRustInterface()
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(
+                    watcher,
+                    net.activitywatch.android.watcher.PowerStateWatcher.intentFilter(),
+                    Context.RECEIVER_NOT_EXPORTED
+                )
+            } else {
+                registerReceiver(
+                    watcher,
+                    net.activitywatch.android.watcher.PowerStateWatcher.intentFilter()
+                )
+            }
+            powerStateWatcher = watcher
+        }
+
+        // Schedule Wi-Fi LAN-first (Tailscale fallback) auto push sync + 23:15 reminder
+        net.activitywatch.android.tailscale.MacPushSyncWorker.schedule(applicationContext)
 
         isFullyStarted = true
         // A sticky recreation can occur while the app is backgrounded, where Android 12+
@@ -373,6 +421,12 @@ class BackgroundService : Service() {
     override fun onDestroy() {
         Log.i(TAG, "BackgroundService destroyed")
         serviceDestroyed = true
+        tailscaleApiServer?.stop()
+        tailscaleApiServer = null
+        powerStateWatcher?.let {
+            try { unregisterReceiver(it) } catch (_: Exception) {}
+        }
+        powerStateWatcher = null
         if (::syncScheduler.isInitialized) syncScheduler.stop()
         super.onDestroy()
     }
@@ -404,12 +458,20 @@ class BackgroundService : Service() {
                 )
             }
 
+        val syncNowIntent = PendingIntent.getService(
+            this,
+            5608,
+            Intent(this, BackgroundService::class.java).apply { action = ACTION_PUSH_SYNC_NOW },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("ActivityWatch")
             .setContentText("Running in the background")
             // Adaptive launcher mipmaps are not valid status-bar icons (alpha-only).
             .setSmallIcon(R.drawable.ic_stat_notification)
             .setContentIntent(pendingIntent)
+            .addAction(R.drawable.ic_stat_notification, "PC'ye Sync Et", syncNowIntent)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
     }

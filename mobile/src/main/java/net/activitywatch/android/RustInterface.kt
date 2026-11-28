@@ -132,11 +132,10 @@ class RustInterface(context: Context? = null) {
         initialize()
         if (context != null) {
             setDataDir(context.filesDir.absolutePath)
-            appVersionString(context)?.let { setVersionOverride(it) }
+            try { appVersionString(context)?.let { setVersionOverride(it) } } catch (_: UnsatisfiedLinkError) {}
             // OS gethostname() is localhost on Android; buckets already use
-            // deviceHostname(). Without this, /api/0/info never matches the
-            // webui "this device" badge (ActivityWatch/aw-android#368).
-            setHostnameOverride(deviceHostname(context))
+            // deviceHostname(). Guarded for v0.14.3 prebuilt libaw_server.so compatibility.
+            try { setHostnameOverride(deviceHostname(context)) } catch (_: UnsatisfiedLinkError) {}
         }
     }
 

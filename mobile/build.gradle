@@ -3,7 +3,7 @@ apply plugin: 'kotlin-android'
 
 android {
     compileSdk 36
-    ndkVersion "28.2.13676358"
+    // ndkVersion "28.2.13676358" (using prebuilt jniLibs)
 
     defaultConfig {
         applicationId "net.activitywatch.android"
@@ -21,6 +21,14 @@ android {
         // through BuildConfig so a "research" build can run side by side with
         // a normal install without contending for the same port.
         buildConfigField "int", "SERVER_PORT", "5600"
+
+        def localProps = new Properties()
+        def localPropsFile = rootProject.file("local.properties")
+        if (localPropsFile.exists()) {
+            localProps.load(new FileInputStream(localPropsFile))
+        }
+        buildConfigField "String", "AW_SYNC_TOKEN", "\"${localProps.getProperty('aw.sync.token', '')}\""
+        buildConfigField "String", "AW_SYNC_URLS", "\"${localProps.getProperty('aw.sync.urls', '')}\""
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         // NOTE: This only works for API level 28 and above
@@ -169,14 +177,9 @@ dependencies {
 
 // Can be used to build with: ./gradlew cargoBuild
 // NOTE: Doesn't work, chokes on building openssl-sys
-apply plugin: 'org.mozilla.rust-android-gradle.rust-android'
-
-cargo {
-    module  = "../aw-server-rust"       // Or whatever directory contains your Cargo.toml
-    libname = "aw_server"          // Or whatever matches Cargo.toml's [package] name.
-    targets = ["arm", "arm64", "x86", "x86_64"]  // See bellow for a longer list of options
-    profile = 'release'  // Selects the Cargo release profile (defaults to 'debug')
-}
+// Disabled: using prebuilt libaw_server.so and libaw_sync.so in jniLibs/arm64-v8a/
+// apply plugin: 'org.mozilla.rust-android-gradle.rust-android'
+// cargo { ... }
 
 tasks.whenTaskAdded { task ->
     // TODO: Build aw-server lib here instead of in Makefile?

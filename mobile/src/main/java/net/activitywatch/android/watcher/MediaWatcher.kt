@@ -121,8 +121,7 @@ class MediaWatcher : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
-        // We rely on MediaSessionManager for media tracking, not individual notifications.
-        // This callback is required by NotificationListenerService but we don't need it.
+        NotificationTriggerTracker.recordNotification(applicationContext, sbn)
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
