@@ -70,6 +70,7 @@ class MacPushSyncWorker(
                 request
             )
             SyncReminderWorker.schedule(context)
+            MorningSyncWorker.schedule(context)
         }
 
         fun getLastSyncMs(context: Context): Long =
@@ -247,6 +248,44 @@ class SyncReminderWorker(
             }
             val initialDelayMs = target.timeInMillis - now.timeInMillis
             val request = PeriodicWorkRequestBuilder<SyncReminderWorker>(24, TimeUnit.HOURS)
+                .setInitialDelay(initialDelayMs, TimeUnit.MILLISECONDS)
+                .build()
+            WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+                WORK_NAME,
+                ExistingPeriodicWorkPolicy.KEEP,
+                request
+            )
+        }
+    }
+}
+
+
+class MorningSyncWorker(
+    appContext: Context,
+    params: WorkerParameters
+) : CoroutineWorker(appContext, params) {
+
+    override suspend fun doWork(): Result {
+        val (ok, _) = withContext(Dispatchers.IO) {
+            MacPushSyncWorker.pushNow(applicationContext)
+        }
+        return if (ok) Result.success() else Result.retry()
+    }
+
+    companion object {
+        const val WORK_NAME = "MorningSyncWorker"
+
+        fun schedule(context: Context) {
+            val now = Calendar.getInstance()
+            val target = Calendar.getInstance().apply {
+                set(Calendar.HOUR_OF_DAY, 8)
+                set(Calendar.MINUTE, 30)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+                if (before(now)) add(Calendar.DAY_OF_YEAR, 1)
+            }
+            val initialDelayMs = target.timeInMillis - now.timeInMillis
+            val request = PeriodicWorkRequestBuilder<MorningSyncWorker>(24, TimeUnit.HOURS)
                 .setInitialDelay(initialDelayMs, TimeUnit.MILLISECONDS)
                 .build()
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
