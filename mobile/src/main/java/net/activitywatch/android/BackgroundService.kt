@@ -335,17 +335,21 @@ class BackgroundService : Service() {
     // Make the aw-notify enable flag explicit once, so the webui toggle shows what
     // NotifyWorker actually does (ActivityWatch/activitywatch#1435).
     private fun migrateNotifyOptIn(prefs: AWPreferences, ri: RustInterface) {
-        val value = net.activitywatch.android.workers.notifyOptInMigrationValue(
-            ri.getSetting("aw-notify"),
-            isUpgrade = isUpgradeInstall(),
-        )
-        if (value == null) {
-            prefs.setNotifyOptInMigrated()
-            return
-        }
-        val result = ri.setSetting("aw-notify", value)
-        Log.i(TAG, "aw-notify opt-in migration wrote $value: $result")
-        if (migrationSucceeded(result, "ok", "aw-notify opt-in")) {
+        try {
+            val value = net.activitywatch.android.workers.notifyOptInMigrationValue(
+                ri.getSetting("aw-notify"),
+                isUpgrade = isUpgradeInstall(),
+            )
+            if (value == null) {
+                prefs.setNotifyOptInMigrated()
+                return
+            }
+            val result = ri.setSetting("aw-notify", value)
+            Log.i(TAG, "aw-notify opt-in migration wrote $value: $result")
+            if (migrationSucceeded(result, "ok", "aw-notify opt-in")) {
+                prefs.setNotifyOptInMigrated()
+            }
+        } catch (_: UnsatisfiedLinkError) {
             prefs.setNotifyOptInMigrated()
         }
     }
