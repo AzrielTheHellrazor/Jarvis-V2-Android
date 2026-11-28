@@ -421,6 +421,12 @@ class MainActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelecte
             R.id.nav_auth_settings -> {
                 startActivity(Intent(this, AuthSettingsActivity::class.java))
             }
+            R.id.nav_push_sync_now -> {
+                val syncIntent = Intent(this, BackgroundService::class.java).apply {
+                    action = BackgroundService.ACTION_PUSH_SYNC_NOW
+                }
+                startService(syncIntent)
+            }
             R.id.nav_sync_settings -> {
                 startActivity(Intent(this, SyncSettingsActivity::class.java))
             }
